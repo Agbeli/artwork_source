@@ -1,36 +1,20 @@
-import numpy as np
-from sklearn.model_selection import train_test_split
+"""Train the pipeline and save it to ``trained_models/``."""
 import logging
 
-
-#................................................................
-
-from artwork_regression_model.processing import data_management,preprocessors as pp 
-from artwork_regression_model.processing.data_management import save_pipeline,load_data
-from artwork_regression_model import pipeline
-from artwork_regression_model.pipeline import model_pipeline
 from artwork_regression_model.config import config
+from artwork_regression_model.pipeline import model_pipeline
+from artwork_regression_model.processing.data_management import load_data, save_pipeline
+from artwork_regression_model.processing.preprocessors import cap_target
 
 
-
-
-logger = logging.getLogger(__name__)
-
-
-
-### define the training functions
-
-def run_training()->None:
-
-
-    trainset = load_data(file_name = config.DATA_FILE)
-    xtrainset, ytrainset = trainset[config.FEATURES] , trainset[config.TARGET]
-    ytrainset = pp.targetCapping(ytrainset)
-    
-    model_pipeline.fit(X = xtrainset,y = ytrainset)
+def run_training() -> None:
+    """Fit the pipeline on the training set, replacing the saved model."""
+    trainset = load_data(file_name=config.DATA_FILE)
+    target = cap_target(trainset[config.TARGET])
+    model_pipeline.fit(X=trainset[config.FEATURES], y=target)
     save_pipeline(pipeline_to_persist=model_pipeline)
 
 
 if __name__ == "__main__":
-
+    logging.basicConfig(level=logging.INFO)
     run_training()

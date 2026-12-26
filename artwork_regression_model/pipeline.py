@@ -1,67 +1,27 @@
-from sklearn.pipeline import Pipeline,FeatureUnion
-from catboost import CatBoostRegressor
-from sklearn.compose import TransformedTargetRegressor
+"""Definition of the (unfitted) feature engineering and model pipeline."""
 import numpy as np
-from sklearn.feature_selection import SelectFromModel
-import pandas as pd 
+from sklearn.compose import TransformedTargetRegressor
+from sklearn.ensemble import ExtraTreesRegressor
+from sklearn.pipeline import Pipeline
 
+from artwork_regression_model.config import config
+from artwork_regression_model.processing.preprocessors import TargetEncoder
 
-### custom modules 
-from artwork_regression_model.processing import preprocessors as pp 
-from artwork_regression_model.config import  config
-
-import logging as logging
-
-class CustomCatboostRegressor(CatBoostRegressor):
-
-    def fit(self,X,y=None,**fit_params):
-
-        dataframe = pd.DataFrame(X)
-        dataframe = dataframe.infer_objects()
-        cat_features_new = [dataframe.columns.get_loc(col) for col in dataframe.select_dtypes(include=['object', 'bool']).columns]
-        # print(cat_features_new)
-
-        return super().fit(X ,y = y,cat_features=cat_features_new,**fit_params)
-
-
-### feature engineering pipeline for transforming the various features in the dataframe 
-UnionFeature = FeatureUnion(
+regressor = Pipeline(
     [
+        ("target_encoder", TargetEncoder(config.CATEGORICAL_FEATURES, random_state=110)),
         (
-            "outlier_capping",pp.OutlierCapping(config.FLOAT_FEATURES)
+            "extra_trees",
+            ExtraTreesRegressor(
+                n_estimators=100,
+                min_samples_leaf=2,
+                max_features=0.5,
+                n_jobs=-1,
+                random_state=110,
             ),
-            (
-                "frequent_labels",pp.RareImputation(config.CATEGORICAL_FEATURES)
+        ),
+    ]
+)
 
-            ),
-            (
-                "encoding_feature",pp.FrequencyEncoding(config.NUMERIC_FEATURES)
-
-            ),
-            (
-                "log_transform",pp.LogTransformer(config.FLOAT_FEATURES)
-
-            ),
-            (
-                "scalar",pp.ScaleFeatues(config.SCALE_FEATURES)
-            ),
-            (
-                "dropout_features",pp.DropFeature(config.DROP_FEATURES)
-            )
-
-        ])
-
-
-
-### combine the feature engineering pipeline with model.
-model_union = Pipeline([
-                            ("union", UnionFeature),
-                            ("catboost_model",CustomCatboostRegressor( learning_rate = 0.1,
-                            iterations = 250,
-                            l2_leaf_reg = 0.5,
-                            depth = 10,
-                            random_seed = 110,silent = True))])
-
-
-#### transform the target 
-model_pipeline = TransformedTargetRegressor(model_union,func=np.log,inverse_func=np.exp)
+# Train on log(price) and convert predictions back to dollars.
+model_pipeline = TransformedTargetRegressor(regressor, func=np.log, inverse_func=np.exp)

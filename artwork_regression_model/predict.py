@@ -1,46 +1,43 @@
-import numpy as np 
-import pandas as pd 
-import json
+"""Price predictions from the saved pipeline."""
+import typing as t
+from functools import lru_cache
 
-################################################################
-from artwork_regression_model.processing.data_management import load_pipeline,load_data
-from artwork_regression_model.processing import preprocessors as pp ,validation
+import pandas as pd
+
 from artwork_regression_model.config import config
-
-import logging
-import typing as t 
-
-
-_logger = logging.getLogger(__name__)
+from artwork_regression_model.processing.data_management import load_data, load_pipeline
+from artwork_regression_model.processing.validation import validate_input
 
 
-pipeline_file_name = f"{config.PIPELINE_FILE_NAME}.pkl"
-_model = load_pipeline(file_name=pipeline_file_name)
+@lru_cache(maxsize=1)
+def get_model():
+    """Load the saved pipeline on first use and reuse it afterwards."""
+    return load_pipeline(file_name=config.PIPELINE_SAVE_FILE)
 
 
-def make_predictions(*,input_data:t.Union[pd.DataFrame,dict])-> dict:
+def make_predictions(*, input_data: t.Union[pd.DataFrame, dict]) -> dict:
+    """Predict prices in US dollars.
 
-    data = pd.DataFrame(input_data)
-    data = validation.validate_input(data)  ### validate the data. 
+    Args:
+        input_data: rows containing every column in ``config.FEATURES``.
 
-    prediction = _model.predict(data)
+    Returns:
+        ``{"price": array of shape (n_rows, 1)}``
 
-    result = {"price":prediction}
-    return result
+    Raises:
+        ValueError: if columns or required values are missing.
+    """
+    data = validate_input(pd.DataFrame(input_data))
+    return {"price": get_model().predict(data)}
 
 
+def main() -> None:
+    """Predict the first row of the test set as a quick check of the model."""
+    sample = load_data(file_name=config.TESTSET).head(1)
+    price = make_predictions(input_data=sample)["price"][0][0]
+    print(f"actual price:    ${sample[config.TARGET[0]].iloc[0]:.2f}")
+    print(f"predicted price: ${price:.2f}")
 
-if __name__ == '__main__':
-    ### run test prediction for the model saved 
-    data_ = load_data(file_name = config.TESTSET)
-    Xtest = data_[config.FEATURES]
-    ytest = data_[config.TARGET]
-    print(f"check the two: {ytest[0:1]}")
-    pred = make_predictions(input_data = Xtest[0:1])["price"]
-    print(f"price: ${pred[0][0]:.2f}")
-    #preds = _model.predict(Xtest)
-    # target = pp.targetCapping(data_[config.TARGET])
-    # from sklearn.metrics import r2_score,mean_squared_error as mse, mean_absolute_error as mae 
-    # print(f"Check r2 score: \n \t \t {r2_score(preds,target):.2f} \n")
-    # print(f"check mean square error: \n \t \t {np.sqrt(mse(preds,target))} \n")
-    # print(f"check mean absolute error: \n \t \t {mae(preds,target)} \n")
+
+if __name__ == "__main__":
+    main()

@@ -1,231 +1,69 @@
-##### import the modules needed 
+"""Custom scikit-learn transformers used by the pipeline.
+
+The saved model refers to these classes by name and module, so renaming or
+moving one makes the existing .pkl file unloadable until you retrain.
+"""
 import numpy as np
 import pandas as pd
-from sklearn.base import TransformerMixin,BaseEstimator
-from sklearn.preprocessing import StandardScaler
+from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.model_selection import KFold
 
 
+class TargetEncoder(TransformerMixin, BaseEstimator):
+    """Encode categories by their average target and how often they occur.
 
+    Each column is replaced by the mean target of its category, pulled towards
+    the overall mean for rare categories, and gains a ``<column>_count`` column
+    holding the log of the category's frequency. Unseen categories get the
+    overall mean and a count of zero.
 
-class LogTransformer(TransformerMixin,BaseEstimator):
-
-    """
-    The goal of this class is to log transform the floating features in the dataset. 
-    To scale the feature to follow a gaussian distribution. 
-    Args: 
-        Variables: list of features to log transform 
-
-    """
-
-    def __init__(self,variables=None):
-
-        if not isinstance(variables,list):
-            self.variables = [variables]
-        else:
-            self.variables = variables
-
-    def fit(self,X,y=None):
-        ### nothing to learn from the train set of the data. 
-        return self 
-
-    def transform(self,X=None):
-
-        X = X.copy()
-        for variable in self.variables:
-            X[variable] = np.log(X[variable])
-        
-        return X 
-
-
-class DropFeature(TransformerMixin,BaseEstimator):
-
-    """
-    Drop all selected features not required in the model. 
-    Args: 
-        Input: lists of variables to drop from the dataframe.  
+    ``fit_transform`` encodes each training row using only the other folds, so
+    that a row's own target does not leak into its features.
     """
 
-    def __init__(self,variables):
+    def __init__(self, variables, smoothing=2.0, n_splits=5, random_state=None):
+        self.variables = variables
+        self.smoothing = smoothing
+        self.n_splits = n_splits
+        self.random_state = random_state
 
-        if not isinstance(variables,list):
-
-            self.variables = [variables]
-
-        else:
-            self.variables = variables
-
-    def fit(self,X,y=None):
+    def fit(self, X, y):
+        self.overall_mean_, self.encodings_ = self._learn(X, np.ravel(y))
         return self
 
-    def transform(self,X):
+    def transform(self, X):
+        return self._encode(X, self.overall_mean_, self.encodings_)
 
-        X = X.copy()
+    def fit_transform(self, X, y):
+        y = np.ravel(y)
+        self.fit(X, y)
+        folds = KFold(self.n_splits, shuffle=True, random_state=self.random_state)
+        encoded, positions = [], []
+        for fit_rows, encode_rows in folds.split(X):
+            learned = self._learn(X.iloc[fit_rows], y[fit_rows])
+            encoded.append(self._encode(X.iloc[encode_rows], *learned))
+            positions.append(encode_rows)
+        return pd.concat(encoded).iloc[np.argsort(np.concatenate(positions))]
 
-        X = X.drop(self.variables,axis=1)
-        
-        return X 
-
-
-class FrequencyEncoding(TransformerMixin,BaseEstimator):
-
-    """
-    Encode the frequency of a given feature in the dataframe. 
-
-    """
-    def __init__(self,variables):
-
-        if not isinstance(variables,list):
-            self.variables = [variables]
-
-        else:
-            self.variables = variables 
-
-    def fit(self,X,y=None):
-
-        ### learn categorical frequency in the train data. 
-        
-        self.val_encode = {}
-        for val in self.variables:
-            self.val_encode[val] = X[val].value_counts()
-        return self
-
-    def transform(self,X):
-
-        X = X.copy()
-        for var in self.variables:
-            X[var] = X[var].map(np.log(self.val_encode[var]))
-
-        return X 
-
-
-class RareImputation(TransformerMixin,BaseEstimator):
-
-    """
-    Args:
-        Input: lists of variables
-        rate : rate of frequency of labels in a given feature.   
-
-    """
-
-    def __init__(self,variables,rate=0.001):
-
-        self.rate = rate 
-        if not isinstance(variables,list):
-
-            self.variables = [variables]
-        else:
-            self.variables = variables
-
-    def fit(self,X,y=None):
-
-        self.find_frequent_list = {}
-
+    def _learn(self, X, y):
+        overall_mean = y.mean()
+        encodings = {}
         for variable in self.variables:
+            stats = pd.Series(y).groupby(X[variable].to_numpy()).agg(["sum", "count"])
+            mean = (stats["sum"] + self.smoothing * overall_mean) / (stats["count"] + self.smoothing)
+            encodings[variable] = (mean, np.log1p(stats["count"]))
+        return overall_mean, encodings
 
-            temp = pd.Series(X[variable].value_counts() / np.float(X.shape[0]))
-            self.find_frequent_list[variable] = list(temp[temp>self.rate].index)
-
-        return self 
-
-    def transform(self,X):
-
+    def _encode(self, X, overall_mean, encodings):
         X = X.copy()
-
-        for variable in self.variables:
-
-            X[variable] = np.where(X[variable].isin(self.find_frequent_list[variable]),X[variable],"Rare")
-
+        for variable, (mean, log_count) in encodings.items():
+            labels = X[variable]
+            X[variable] = labels.map(mean).astype(float).fillna(overall_mean)
+            X[f"{variable}_count"] = labels.map(log_count).astype(float).fillna(0.0)
         return X
 
 
-
-class ScaleFeatues(TransformerMixin,BaseEstimator):
-
-
-    def __init__(self,variables):
-
-        if not isinstance(variables,list):
-
-            self.variables = [variables]
-
-        else:
-
-            self.variables = variables
-
-    def fit(self,X,y=None):
-
-        
-        self.scale = {}
-        for variable in self.variables:
-            scalar = StandardScaler()
-            self.scale[variable] = scalar.fit(X[[variable]])
-
-        return self
-
-    def transform(self,X):
-
-        X = X.copy()
-
-        for variable in self.variables:
-
-            X[variable] = self.scale[variable].transform(X[[variable]]) 
-
-        return X  
-
-
-
-class OutlierCapping(TransformerMixin,BaseEstimator):
-
-    def __init__(self,variables):
-
-        if not isinstance(variables,list):
-
-            self.variables = variables
-        
-        else:
-            self.variables = variables
-
-
-    def fit(self,X,y = None):
-
-        
-        self.features_capping = {}   ### store the lower and upper bound of each floating feature 
-        for variable in self.variables:
-            self.features_capping[variable] = (X[variable].quantile(0.1),X[variable].quantile(0.9))
-
-        return self 
-
-    def transform(self,X):
-
-        X = X.copy()
-
-        for variable in self.variables:
-
-            X[variable] = np.where(X[variable] > self.features_capping[variable][1],self.features_capping[variable][1],X[variable])
-            X[variable] = np.where(X[variable] < self.features_capping[variable][0],self.features_capping[variable][0],X[variable])
-
-        return X 
-
-
-def targetCapping(y):
-
-    lower_bound = y.quantile(0.1)
-    upper_bound = y.quantile(0.9)
-
-    y_ = np.where(y < lower_bound, lower_bound, y)
-    y_ = np.where(y > upper_bound, upper_bound, y)
-
-    return y_ 
-
-
-
-
-
-
-
-            
-
-
-
-
-
+def cap_target(y: pd.DataFrame) -> np.ndarray:
+    """Cap the target at its 90th percentile."""
+    upper = y.quantile(0.9)
+    return np.where(y > upper, upper, y)

@@ -1,23 +1,23 @@
-from artwork_regression_model.config import config 
-import pandas as pd 
+"""Checks on the data passed in for prediction."""
+import pandas as pd
+
+from artwork_regression_model.config import config
 
 
+def validate_input(data_input: pd.DataFrame) -> pd.DataFrame:
+    """Return the model's feature columns, in training order.
 
-def validate_input(data_input:pd.DataFrame)->pd.DataFrame:
-
+    Raises:
+        ValueError: if a feature column is absent, or a categorical or size
+            column contains missing values.
     """
-    Validate the input data if there is any form missing information in the 
-    Input:  
-        data_input: pd.DataFrame
-    return:
-        pd.DataFrame
-    """
-    validated_data = data_input.copy()
+    absent = [col for col in config.FEATURES if col not in data_input.columns]
+    if absent:
+        raise ValueError(f"Missing columns: {', '.join(absent)}")
 
-    if data_input[config.CATEGORICAL_FEATURES].isnull().any().any():
-        validated_data = data_input[config.CATEGORICAL_FEATURES].dropna(axis=1,subset=config.FLOAT_FEATURES)
-    
-    if data_input[config.FLOAT_FEATURES].isnull().any().any():
-        validated_data = data_input[config.FLOAT_FEATURES].dropna(axis=1,subset=config.CATEGORICAL_FEATURES)
-    
-    return validated_data
+    required = config.CATEGORICAL_FEATURES + config.FLOAT_FEATURES
+    incomplete = [col for col in required if data_input[col].isnull().any()]
+    if incomplete:
+        raise ValueError(f"Missing values in columns: {', '.join(incomplete)}")
+
+    return data_input[config.FEATURES].copy()

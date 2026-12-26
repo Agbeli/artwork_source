@@ -1,0 +1,6 @@
+[server]
+# Skip the email question Streamlit asks on first run.
+showEmailPrompt = false
+
+[browser]
+gatherUsageStats = false
