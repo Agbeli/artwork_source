@@ -29,6 +29,18 @@ python -m streamlit run streamlit_app.py
 This opens a form at <http://localhost:8501>. Choosing a known artist fills in
 their usual country and region. Press `Ctrl+C` in the terminal to stop it.
 
+### With Docker
+
+This runs the same form without installing Python. The model is trained while the
+image builds, so the saved model file isn't used. From the repository root:
+
+```bash
+docker build -t artwork-price .
+docker run --rm -p 8501:8501 artwork-price
+```
+
+Then open <http://localhost:8501>. Press `Ctrl+C` to stop it.
+
 ### From the command line
 
 ```bash
@@ -93,6 +105,7 @@ values if you retrain with different data or settings.
 ```
 streamlit_app.py            Web form
 docs/demo.gif               Recording shown above
+Dockerfile                  Container image for the web form
 artwork_regression_model/
 ├── api.py                  Command line interface
 ├── predict.py              make_predictions()
@@ -108,11 +121,4 @@ artwork_regression_model/
 └── test/                   Tests
 ```
 
-## Known limitations
 
-- On the test set the median absolute error is about $2,550 and the mean
-  absolute error about $20,500. R² is 0.78 on log prices but only 0.15 in
-  dollars. Training prices are capped at their 90th percentile ($82,500), so the
-  model underestimates expensive works.
-- The saved model refers to classes in `preprocessors.py` by name, and is tied to
-  the pinned scikit-learn version. Retrain after changing either.

@@ -1,0 +1,11 @@
+# Ignore everything except what the image needs.
+*
+!requirements.txt
+!streamlit_app.py
+!.streamlit
+!artwork_regression_model
+# The image trains its own model.
+**/*.pkl
+**/__pycache__
+**/*.pyc
+**/.DS_Store
